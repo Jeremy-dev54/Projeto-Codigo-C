@@ -208,9 +208,9 @@ static void simular(bit *latch)
     // 1) CARTAO
     e.C = lerInt(" > RFID  - Insirir cartao autorizado?  (1/0): ", 0, 1);
     if (e.C)
-        printf("   [VERDE]    ACESSO LIBERADO - cartao reconhecido.\n");
+        printf("   [VERDE]    ACESSO LIBERADO - cartao reconhecido.\n\n");
     else
-        printf("   [VERMELHO] ACESSO RECUSADO - cartao nao reconhecido.\n");
+        printf("   [VERMELHO] ACESSO RECUSADO - cartao nao reconhecido.\n\n");
 
     // 2) HORA (sem resposta, segue para a proxima pergunta)
     hora = lerInt(" > RTC   - Hora de entrada      (0-23): ", 0, 23);
@@ -219,22 +219,22 @@ static void simular(bit *latch)
     // 3) PORTA
     e.P = lerInt(" > MAG   - Porta aberta?       (1/0): ", 0, 1);
     if (e.P == 0)
-        printf(" - porta fechada.\n");
+        printf(" - porta fechada.\n\n");
     else if (e.H == 0)
-        printf("   [VERMELHO] ACESSO RECUSADO - fora do expediente. Trava mantida.\n");
+        printf("   [VERMELHO] ACESSO RECUSADO - fora do expediente. Trava mantida.\n\n");
     else if (e.C && !q_prev)
-        printf("  [SOM] porta aberta com a trava liberada.\n");
+        printf("  [SOM] porta aberta com a trava liberada.\n\n");
     else
-        printf("   [VERMELHO] ACESSO RECUSADO - [ALARME] porta aberta sem liberacao!\n");
+        printf("   [VERMELHO] ACESSO RECUSADO - [ALARME] porta aberta sem liberacao!\n\n");
 
     // 4) MOVIMENTO
     e.M = lerInt(" > PIR   - Movimento interno?  (1/0): ", 0, 1);
     if (e.M == 0)
-        printf("  - nenhum movimento interno.\n");
+        printf("  - nenhum movimento interno.\n\n");
     else if (e.C && e.H && !q_prev)
-        printf("  - [SOM] movimento interno detectado.\n");
+        printf("  - [SOM] movimento interno detectado.\n\n");
     else
-        printf("   [VERMELHO] ACESSO RECUSADO - [ALARME] movimento interno sem autorizacao!\n");
+        printf("   [VERMELHO] ACESSO RECUSADO - [ALARME] movimento interno sem autorizacao!\n\n");
 
     Saidas s = avaliar(e, q_prev);
     *latch = s.sirene;                       // memoria entre ciclos
