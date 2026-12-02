@@ -138,7 +138,7 @@ static void painel(Entradas e, int hora, Saidas s, bit q_prev)
     borda();
     linha("NEXUS ACCESS CONTROL   |  TELEMETRIA EM TEMPO REAL");
     borda();
-    linha("ENTRADAS  C=%d  H=%d [%02dh]  M=%d  P=%d  | Q_ant=%d",
+    linha("ENTRADAS  C=%d  H=%d [%02dh]  M=%d  P=%d  ",
           e.C, e.H, hora, e.M, e.P, q_prev);
     borda();
     linha("MALHA LOGICA");
@@ -155,8 +155,7 @@ static void painel(Entradas e, int hora, Saidas s, bit q_prev)
           s.sirene ? "DISPARADA (memorizada no latch)" : "INATIVA - ARMADO");
     linha("  S3 LOG    : %d  %s", s.log_audit,
           s.log_audit ? "ALERTA SILENCIOSO AO GUARDA" : "OPERACAO PADRAO");
-    linha("  S4 CAMERA : %d  %s", s.camera,
-          s.camera ? "GRAVANDO EVENTO" : "STANDBY");
+
     borda();
     printf("\n[DIAGNOSTICO]: %s\n", diagnostico(e, s));
 }
@@ -204,15 +203,39 @@ static void simular(bit *latch)
 {
     Entradas e;
     int hora;
-
-    e.C   = lerInt(" > RFID  - Cartao autorizado?  (1/0): ", 0, 1);
-    hora  = lerInt(" > RTC   - Hora de entrada      (0-23): ", 0, 23);
-    e.M   = lerInt(" > PIR   - Movimento interno?  (1/0): ", 0, 1);
-    e.P   = lerInt(" > MAG   - Porta aberta?       (1/0): ", 0, 1);
-
-    e.H = AND_(hora >= EXPEDIENTE_INICIO, hora < EXPEDIENTE_FIM);
-
     bit q_prev = *latch;
+
+    // 1) CARTAO
+    e.C = lerInt(" > RFID  - Insirir cartao autorizado?  (1/0): ", 0, 1);
+    if (e.C)
+        printf("   [VERDE]    ACESSO LIBERADO - cartao reconhecido.\n");
+    else
+        printf("   [VERMELHO] ACESSO RECUSADO - cartao nao reconhecido.\n");
+
+    // 2) HORA (sem resposta, segue para a proxima pergunta)
+    hora = lerInt(" > RTC   - Hora de entrada      (0-23): ", 0, 23);
+    e.H  = AND_(hora >= EXPEDIENTE_INICIO, hora < EXPEDIENTE_FIM);
+
+    // 3) PORTA
+    e.P = lerInt(" > MAG   - Porta aberta?       (1/0): ", 0, 1);
+    if (e.P == 0)
+        printf(" - porta fechada.\n");
+    else if (e.H == 0)
+        printf("   [VERMELHO] ACESSO RECUSADO - fora do expediente. Trava mantida.\n");
+    else if (e.C && !q_prev)
+        printf("  [SOM] porta aberta com a trava liberada.\n");
+    else
+        printf("   [VERMELHO] ACESSO RECUSADO - [ALARME] porta aberta sem liberacao!\n");
+
+    // 4) MOVIMENTO
+    e.M = lerInt(" > PIR   - Movimento interno?  (1/0): ", 0, 1);
+    if (e.M == 0)
+        printf("  - nenhum movimento interno.\n");
+    else if (e.C && e.H && !q_prev)
+        printf("  - [SOM] movimento interno detectado.\n");
+    else
+        printf("   [VERMELHO] ACESSO RECUSADO - [ALARME] movimento interno sem autorizacao!\n");
+
     Saidas s = avaliar(e, q_prev);
     *latch = s.sirene;                       // memoria entre ciclos
     painel(e, hora, s, q_prev);
@@ -221,7 +244,7 @@ static void simular(bit *latch)
 // MODO 2: TABELA VERDADE COMPLETA 
 static void tabelaVerdade(void)
 {
-    printf("\nTABELA VERDADE (16 combinacoes, latch inicial Q=0)\n");
+    printf("\nTABELA VERDADE (16 combinações\n");
     printf("+----+---+---+---+---++-------+--------+-----+--------+\n");
     printf("| #  | C | H | M | P || TRAVA | SIRENE | LOG | CAMERA |\n");
     printf("+----+---+---+---+---++-------+--------+-----+--------+\n");
