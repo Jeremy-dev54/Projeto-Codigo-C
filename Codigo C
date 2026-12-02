@@ -1,19 +1,18 @@
 /*
-  NEXUS ACCESS CONTROL 
+  NEXUS ACCESS CONTROL
   Central de seguranca simulada apenas com PORTAS LOGICAS.
- 
+
   ENTRADAS (4)
     C = Cartao RFID autorizado
     H = Horario comercial (RTC: 08h <= hora < 18h)
     M = Sensor de movimento interno (PIR)
     P = Sensor magnetico: porta fisicamente aberta
- 
-  SAIDAS (4)
+
+  SAIDAS (3)
     S1 TRAVA  = C . H . /Q
     S2 SIRENE = Q  (latch: alarme memorizado ate o sistema ser rearmado)
     S3 LOG    = H . (TRAVA xor M)
-    S4 CAMERA = ALARME_COND + LOG
- 
+
   Equacoes booleanas:
     FORA_HORA   = /H
     FORCADA     = P . /TRAVA
@@ -38,9 +37,6 @@ static bit NOT_(bit a)         { return !a; }
 static bit AND_(bit a, bit b)  { return a && b; }
 static bit OR_ (bit a, bit b)  { return a || b; }
 static bit XOR_(bit a, bit b)  { return a != b; }
-static bit NAND_(bit a, bit b) { return NOT_(AND_(a, b)); }
-static bit NOR_ (bit a, bit b) { return NOT_(OR_(a, b)); }
-static bit XNOR_(bit a, bit b) { return NOT_(XOR_(a, b)); }
 
 // ESTRUTURAS
 typedef struct {
@@ -54,11 +50,10 @@ typedef struct {
     bit forcada;
     bit diverg;
     bit alarme_cond;   // alarme "ao vivo", sem memoria
-    // saidas fisicas 
-    bit trava;         // S1 
+    // saidas fisicas
+    bit trava;         // S1
     bit sirene;        // S2 (latch)
-    bit log_audit;     // S3 
-    bit camera;        // S4 
+    bit log_audit;     // S3
 } Saidas;
 
 // NUCLEO LOGICO (so portas)
@@ -88,9 +83,6 @@ static Saidas avaliar(Entradas e, bit q_prev)
 
     // S3: anomalia durante o expediente
     s.log_audit = AND_(e.H, s.diverg);
-
-    // S4: grava sempre que houver alarme ou anomalia
-    s.camera = OR_(s.alarme_cond, s.log_audit);
 
     return s;
 }
@@ -122,7 +114,7 @@ static const char *diagnostico(Entradas e, Saidas s)
     if (s.alarme_cond && (e.M || e.P))
         return "INTRUSAO: atividade na area restrita fora do expediente!";
     if (s.sirene)
-        return "ALARME EM MEMORIA: bloqueio central ate rearmar o sistema (opcao 4).";
+        return "ALARME EM MEMORIA: bloqueio central ate rearmar o sistema (opcao 2).";
     if (s.log_audit && s.trava && !e.M)
         return "ALERTA XOR (TIMEOUT): credencial aceita, mas ninguem passou.";
     if (s.log_audit && !s.trava && e.M)
@@ -132,14 +124,13 @@ static const char *diagnostico(Entradas e, Saidas s)
     return "STANDBY: perimetro seguro, sem eventos ativos.";
 }
 
-static void painel(Entradas e, int hora, Saidas s, bit q_prev)
+static void painel(Entradas e, int hora, Saidas s)
 {
     putchar('\n');
     borda();
     linha("NEXUS ACCESS CONTROL   |  TELEMETRIA EM TEMPO REAL");
     borda();
-    linha("ENTRADAS  C=%d  H=%d [%02dh]  M=%d  P=%d  ",
-          e.C, e.H, hora, e.M, e.P, q_prev);
+    linha("ENTRADAS  C=%d  H=%d [%02dh]  M=%d  P=%d", e.C, e.H, hora, e.M, e.P);
     borda();
     linha("MALHA LOGICA");
     linha("  NOT   /H                    = %d   fora de expediente", s.fora_hora);
@@ -155,7 +146,6 @@ static void painel(Entradas e, int hora, Saidas s, bit q_prev)
           s.sirene ? "DISPARADA (memorizada no latch)" : "INATIVA - ARMADO");
     linha("  S3 LOG    : %d  %s", s.log_audit,
           s.log_audit ? "ALERTA SILENCIOSO AO GUARDA" : "OPERACAO PADRAO");
-
     borda();
     printf("\n[DIAGNOSTICO]: %s\n", diagnostico(e, s));
 }
@@ -171,7 +161,7 @@ static int lerInt(const char *msg, int min, int max)
 
     for (;;) {
         printf("%s", msg);
-        if (!fgets(buf, sizeof buf, stdin)) {       
+        if (!fgets(buf, sizeof buf, stdin)) {
             printf("\n[ENTRADA ENCERRADA]\n");
             exit(0);
         }
@@ -198,7 +188,7 @@ static int lerInt(const char *msg, int min, int max)
     }
 }
 
-// MODO 1: SIMULACAO 
+// MODO 1: SIMULACAO
 static void simular(bit *latch)
 {
     Entradas e;
@@ -206,13 +196,13 @@ static void simular(bit *latch)
     bit q_prev = *latch;
 
     // 1) CARTAO
-    e.C = lerInt(" > RFID  - Insirir cartao autorizado?  (1/0): ", 0, 1);
+    e.C = lerInt(" > RFID  - Inserir cartao autorizado?  (1/0): ", 0, 1);
     if (e.C)
         printf("   [VERDE]    ACESSO LIBERADO - cartao reconhecido.\n\n");
     else
         printf("   [VERMELHO] ACESSO RECUSADO - cartao nao reconhecido.\n\n");
 
-    // 2) HORA (sem resposta, segue para a proxima pergunta)
+    // 2) HORA
     hora = lerInt(" > RTC   - Hora de entrada      (0-23): ", 0, 23);
     e.H  = AND_(hora >= EXPEDIENTE_INICIO, hora < EXPEDIENTE_FIM);
 
@@ -238,95 +228,37 @@ static void simular(bit *latch)
 
     Saidas s = avaliar(e, q_prev);
     *latch = s.sirene;                       // memoria entre ciclos
-    painel(e, hora, s, q_prev);
+    painel(e, hora, s);
 }
 
-// MODO 2: TABELA VERDADE COMPLETA 
-static void tabelaVerdade(void)
+// MODO 2: REARME
+static void rearmar(bit *latch)
 {
-    printf("\nTABELA VERDADE (16 combinações\n");
-    printf("+----+---+---+---+---++-------+--------+-----+--------+\n");
-    printf("| #  | C | H | M | P || TRAVA | SIRENE | LOG |        |\n");
-    printf("+----+---+---+---+---++-------+--------+-----+--------+\n");
-    for (int i = 0; i < 16; i++) {
-        Entradas e = { (i >> 3) & 1, (i >> 2) & 1, (i >> 1) & 1, i & 1 };
-        Saidas s = avaliar(e, 0);
-        printf("| %02d | %d | %d | %d | %d ||   %d   |   %d    |  %d  |   %d    |\n",
-               i, e.C, e.H, e.M, e.P,
-               s.trava, s.sirene, s.log_audit, s.camera);
+    if (!*latch) {
+        printf("\n[ERRO] Alarme nao ativado.\n");
+    } else {
+        *latch = 0;
+        printf("\n[OK] Alarme desativado com sucesso.\n");
     }
-    printf("+----+---+---+---+---++-------+--------+-----+--------+\n");
 }
 
-// MODO 3: AUTO-VERIFICACAO LOGICA 
-static int falhas, testes;
-
-static void check(int cond, const char *nome)
-{
-    testes++;
-    if (!cond) { falhas++; printf("  [FALHA] %s\n", nome); }
-}
-
-static void autoTeste(void)
-{
-    falhas = testes = 0;
-
-    // 1. Identidades booleanas (De Morgan e XOR)
-    for (bit a = 0; a <= 1; a++)
-        for (bit b = 0; b <= 1; b++) {
-            check(NAND_(a, b) == OR_(NOT_(a), NOT_(b)),  "De Morgan: NAND");
-            check(NOR_(a, b)  == AND_(NOT_(a), NOT_(b)), "De Morgan: NOR");
-            check(XOR_(a, b)  == OR_(AND_(a, NOT_(b)), AND_(NOT_(a), b)),
-                  "XOR = A/B + /AB");
-            check(XNOR_(a, b) == NOT_(XOR_(a, b)),       "XNOR = /XOR");
-        }
-
-    // 2. Invariantes de seguranca em todas as 16 entradas, para Q=0 e Q=1 
-    for (bit q = 0; q <= 1; q++)
-        for (int i = 0; i < 16; i++) {
-            Entradas e = { (i >> 3) & 1, (i >> 2) & 1, (i >> 1) & 1, i & 1 };
-            Saidas s = avaliar(e, q);
-            check(!(s.trava && s.alarme_cond), "trava e alarme nunca juntos");
-            check(!(s.trava && !e.H),          "trava nunca fora do horario");
-            check(!(s.trava && q),             "bloqueio central tranca");
-            check(!s.alarme_cond || s.camera,  "alarme sempre grava");
-            check(!(s.alarme_cond) || s.sirene,"alarme sempre soa sirene");
-        }
-
-    // 3. Comportamento do latch: set, memoria e rearme 
-    Entradas ocioso  = {0, 1, 0, 0};   // expediente, nada acontecendo
-    Entradas intruso = {0, 0, 1, 0};   // fora de hora com movimento
-    bit q = avaliar(intruso, 0).sirene;
-    check(q == 1, "latch: SET por intrusao");
-    q = avaliar(ocioso, q).sirene;
-    check(q == 1, "latch: memoria mantem sirene");
-    q = avaliar(ocioso, 0).sirene;          // apos rearmar (q = 0)
-    check(q == 0, "latch: apos rearme, sem alarme, sirene desliga");
-
-    printf("\nAUTO-TESTE: %d verificacoes, %d falha(s) -> %s\n",
-           testes, falhas, falhas ? "REPROVADO" : "TODAS APROVADAS");
-}
-
-// MAIN 
+// MAIN
 int main(void)
 {
     bit latch = 0;
     int op;
 
     printf("\n=====================================================================\n");
-    printf("   NEXUS SECURITY SYSTEMS - SIMULADOR DE CONTROLE DE ACESSO \n");
+    printf("   NEXUS SECURITY SYSTEMS - SIMULADOR DE CONTROLE DE ACESSO\n");
     printf("=====================================================================\n");
 
     do {
-        printf("\n[MENU]  1) Simular ciclo   2) Tabela verdade completa\n");
-        printf("        3) Auto-teste logico   4) Rearmar sistema   0) Sair\n");
-        op = lerInt("Opcao: ", 0, 4);
+        printf("\n[MENU]  1) Simular ciclo   2) Rearmar sistema   0) Sair\n");
+        op = lerInt("Opcao: ", 0, 2);
 
         switch (op) {
-            case 1: simular(&latch);   break;
-            case 2: tabelaVerdade();   break;
-            case 3: autoTeste();       break;
-            case 4: latch = 0; printf("\nSistema rearmado: alarme zerado.\n"); break;
+            case 1: simular(&latch);  break;
+            case 2: rearmar(&latch);  break;
             default: break;
         }
     } while (op != 0);
